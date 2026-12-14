@@ -1,19 +1,19 @@
 {
-  "version": "0.3.19",
-  "notes": "更新清单连接中断后，尝试从 GitHub 官方备用接口读取。",
-  "download_url": "https://github.com/lyzbcy/laoyu-sync/releases/download/v0.3.19/laoyu-sync-0.3.19-win-x64.zip",
-  "sha256": "f5aa621b4ad5dc255ae401026ddc21e9246559d0fb487c1958523f7680b709ad",
-  "sizeBytes": 45221570,
+  "version": "0.3.21",
+  "notes": "统一 Windows 与 Mac 的反馈渠道；Windows 自启动与关闭行为设置；CPU 降载、精灵反馈和自动重试；适配小屏工作区与高 DPI。",
+  "download_url": "https://github.com/lyzbcy/laoyu-sync/releases/download/v0.3.21/laoyu-sync-0.3.21-win-x64.zip",
+  "sha256": "b25779662022f03e306fe0baa62ec215a848391eaa13403210e8c9be454b5300",
+  "sizeBytes": 53651838,
   "platforms": {
     "win-x64": {
-      "download_url": "https://github.com/lyzbcy/laoyu-sync/releases/download/v0.3.19/laoyu-sync-0.3.19-win-x64.zip",
-      "sha256": "f5aa621b4ad5dc255ae401026ddc21e9246559d0fb487c1958523f7680b709ad",
-      "sizeBytes": 45221570
+      "download_url": "https://github.com/lyzbcy/laoyu-sync/releases/download/v0.3.21/laoyu-sync-0.3.21-win-x64.zip",
+      "sha256": "b25779662022f03e306fe0baa62ec215a848391eaa13403210e8c9be454b5300",
+      "sizeBytes": 53651838
     },
     "macos-arm64": {
-      "download_url": "https://github.com/lyzbcy/laoyu-sync/releases/download/v0.3.19/laoyu-sync-0.3.19-macos-arm64.zip",
-      "sha256": "f7686d61f46f7214039a70c61a8c64fa500a653f53ac18fc3012590805ec1c23",
-      "sizeBytes": 41901129
+      "download_url": "https://github.com/lyzbcy/laoyu-sync/releases/download/v0.3.21/laoyu-sync-0.3.21-macos-arm64.zip",
+      "sha256": "a8ecef1149d99a0e678d02e3cb8d4d1b14480d87812278dc961fa8bbbf3f3289",
+      "sizeBytes": 41916843
     }
   }
 }
