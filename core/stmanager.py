@@ -320,6 +320,11 @@ def launch():
         _owned_process = subprocess.Popen(
             command, env=sync_network.engine_environment(selected), **kwargs
         )
+        from runtime_policy import budget
+        try:
+            budget.attach(_owned_process)
+        except Exception as exc:
+            activity.error("engine budget unavailable: %s", type(exc).__name__)
         _owned_network_mode = selected
         return True
     except Exception as exc:

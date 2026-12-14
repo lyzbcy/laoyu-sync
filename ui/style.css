@@ -615,3 +615,40 @@ nav a.active {background:var(--green-soft);color:var(--green);box-shadow:none}
 .repair-item p {color:var(--mut);margin:3px 0}
 .repair-item summary {cursor:pointer;color:var(--green)}
 @media (max-width:760px) {.settings-grid {grid-template-columns:minmax(0,1fr)}}
+
+/* Keep native controls and both independent scroll regions reachable. */
+.window-brand {min-width:0;overflow-wrap:anywhere}
+.window-controls {flex:none}
+.desktop-window .main,.desktop-window .side {min-height:0;scroll-padding-block:12px}
+.main,.modal,.side {overflow-wrap:anywhere}
+.setting-switch select {width:auto;max-width:100%;min-width:0}
+.setting-switch {flex-wrap:wrap}
+.setting-switch span {flex:1 1 120px}
+.desktop-window .main :focus-visible {scroll-margin-block:12px}
+@media (max-width:880px), (max-height:560px) {
+  .side {padding:9px 10px;width:152px}
+  .side .brand {display:none}
+  .side nav a {padding:6px 9px}
+  .side-foot {padding-top:8px}
+  .topbar {position:static;flex-wrap:wrap;margin:-12px -14px 12px;padding:9px 14px}
+  .main {padding:12px 14px 20px}
+  .settings-grid {grid-template-columns:minmax(0,1fr)}
+  .page-heading,.row,.dev-row,.connection-card {flex-wrap:wrap}
+  .window-tag {display:none}
+}
+@media (max-width:700px) {
+  .app {flex-direction:column}
+  .side {width:100%;padding:4px 8px}
+  .desktop-window .side {height:auto;max-height:26vh;flex:none}
+  .side nav {flex-flow:row wrap;gap:3px}
+  .desktop-window .main {height:auto;flex:1 1 0;width:100%}
+  .side-foot {margin:0;padding:0}
+  .hero {grid-template-columns:minmax(0,1fr)}
+  .hero-info {padding:12px}
+  .window-brand {padding:0 6px}
+  .settings-stack .card {padding:10px}
+  .grow,.dev-row .grow,.pp-path {min-width:0}
+}
+
+.desktop-window .modal {top:44px}
+.desktop-window .modal-card {max-height:calc(100vh - 60px)}

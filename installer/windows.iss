@@ -1,4 +1,4 @@
-﻿#define AppVersion "0.3.19"
+﻿#define AppVersion "0.3.20"
 [Setup]
 AppId=studio.laoyu.sync
 AppName=捞鱼文件夹同步

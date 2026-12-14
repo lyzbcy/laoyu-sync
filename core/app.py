@@ -28,6 +28,8 @@ import config  # noqa: E402
 import gateway  # noqa: E402
 import version  # noqa: E402
 import updater
+import runtime_policy
+import workarea
 from exit_signals import install_exit_signals  # noqa: E402
 from stmanager import STManager, stop_owned  # noqa: E402
 
@@ -50,6 +52,18 @@ class Bridge:
     def __init__(self, mgr, ack=None):
         self.mgr = mgr
         self.ack = ack
+        self._exiting = threading.Event()
+
+    def _quit(self):
+        import webview
+        self._exiting.set()
+        webview.windows[0].destroy()
+
+    def login_status(self):
+        return dict(available=bool(runtime_policy.login_command()), enabled=runtime_policy.login_enabled())
+
+    def set_login(self, enabled):
+        return runtime_policy.set_login(enabled)
 
     def confirm_ready(self):
         """Only the successfully booted renderer can confirm a healthy upgrade."""
@@ -82,11 +96,13 @@ class Bridge:
                 window.restore()
             else:
                 window.maximize()
-        elif action == 'close':
+        elif action == 'close' and platform.system() == 'Windows' and config.get('minimize_on_close'):
+            window.minimize()
+        elif action in ('close', 'quit'):
             # Return the JS bridge result before destroying WKWebView. Otherwise
             # pywebview's result callback can wait forever on a closed renderer,
             # leaving a non-daemon bridge thread alive after the window closes.
-            closer = threading.Timer(.2, window.destroy)
+            closer = threading.Timer(.2, self._quit)
             closer.daemon = True
             closer.start()
         else:
@@ -139,6 +155,7 @@ def main():
     parser.add_argument("--console", action="store_true", help="日志同时输出到控制台")
     parser.add_argument('--headless', action='store_true')
     parser.add_argument('--pet', action='store_true')
+    parser.add_argument('--login', action='store_true')
     parser.add_argument('--apply-update')
     parser.add_argument('--upgrade-ack')
     args = parser.parse_args()
@@ -171,12 +188,23 @@ def main():
     except OSError:
         try:
             req = urllib.request.Request(f'http://127.0.0.1:{port}/api/meta', headers={'X-Token': cfg['token']})
-            with urllib.request.urlopen(req, timeout=2) as resp:
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, *args):
+                    return None
+            local = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+            with local.open(req, timeout=2) as resp:
                 existing = json.load(resp)
             if existing.get('product') != config.LEGACY_PRODUCT_NAME:
                 raise RuntimeError('端口被其他软件占用')
-            if not args.headless:
-                webbrowser.open(url)
+            if not args.headless and not args.login:
+                # Reopen the existing desktop window even after close-to-taskbar.
+                try:
+                    show = urllib.request.Request(f'http://127.0.0.1:{port}/api/window/show',
+                        data=b'{}', headers={'X-Token': cfg['token'], 'Content-Type': 'application/json'})
+                    with local.open(show, timeout=3) as response:
+                        response.read()
+                except OSError:
+                    webbrowser.open(url)
             return
         except Exception as exc:
             activity.error('cannot start gateway: %s', exc)
@@ -201,6 +229,7 @@ def main():
         with cleanup_lock:
             if cleaned_up:
                 return
+            runtime_policy.policy.stop.set()
             gateway.WINDOW_CALLBACK = None
             pet_controller.close()
             server.shutdown()
@@ -236,9 +265,10 @@ def main():
             cleanup()
         return
 
+    bridge = Bridge(mgr, args.upgrade_ack)
     window = webview.create_window(
-        config.PRODUCT_NAME, url, width=1180, height=780, min_size=(920, 620),
-        background_color="#EEF2E9", js_api=Bridge(mgr, args.upgrade_ack),
+        config.PRODUCT_NAME, url, **workarea.initial(),
+        background_color="#EEF2E9", js_api=bridge,
         frameless=platform.system() == 'Windows', easy_drag=False,
     )
     if platform.system() == 'Darwin':
@@ -261,8 +291,18 @@ def main():
         threading.Thread(target=start_pet, daemon=True).start()
     window.events.loaded += loaded
     # Cocoa Cmd-Q can terminate without returning from webview.start().
-    window.events.closing += cleanup
-    updater.EXIT_CALLBACK = window.destroy
+    if platform.system() == "Windows":
+        def bind_native():
+            try:
+                workarea.bind_windows(window, bridge._exiting, lambda: config.get('minimize_on_close'), args.login)
+                activity.dev('window policy active')
+            except Exception as error:
+                activity.error('window policy unavailable: %s', str(error)[:180])
+        window.events.shown += bind_native
+    else:
+        window.events.closing += cleanup
+    updater.EXIT_CALLBACK = bridge._quit
+    threading.Thread(target=runtime_policy.policy.run, args=(mgr,), daemon=True).start()
     try:
         webview.start()
     finally:

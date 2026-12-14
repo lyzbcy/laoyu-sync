@@ -202,6 +202,17 @@ window.addEventListener("error", function (e) {
       <div class="page-heading settings-heading"><div><h1>设置与关于</h1><p class="mut">在这里排查同步问题、管理连接和桌面小精灵。</p></div></div>
       <div class="settings-grid">
         <div class="settings-stack">
+          <section class="card hidden" id="desktopPrefs">
+            <div class="settings-card-head"><h2>启动与关闭</h2><p>最小化后继续同步。退出可能会中断当前传输。</p></div>
+            <label class="setting-switch"><span><strong>开机自启动</strong><small id="loginHint">登录 Windows 后最小化运行</small></span><input id="loginStart" type="checkbox" disabled></label>
+            <label class="setting-switch"><strong>点击关闭时</strong><select id="minimize_on_close" disabled><option value="yes">最小化到任务栏</option><option value="no">直接退出</option></select></label>
+            <div class="settings-actions"><button type="button" class="btn small" id="quitNow">退出同步助手</button></div>
+          </section>
+          <section class="card">
+            <div class="settings-card-head"><h2>同步策略</h2></div>
+            <label class="setting-switch"><span><strong>CPU 优化模式</strong><small id="loadHint">负载高时降低轮询频率，暂缓后台修复。</small></span><input type="checkbox" id="optimize" disabled></label>
+            <label class="setting-switch"><span><strong>后台自动修复</strong><small>重试被占用的文件和异常停止的引擎；持续失败时逐步延长间隔。</small></span><input type="checkbox" id="auto_repair" disabled></label>
+          </section>
           <section class="card settings-repair">
             <div class="settings-card-head"><h2>同步排查</h2><p>检查项目、设备和引擎。可以一并重试符合条件的本机故障。</p></div>
             <div class="settings-actions">

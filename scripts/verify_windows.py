@@ -70,11 +70,6 @@ def main():
             result['health_error'] = 'renderer/engine health ACK missing'
             result['process_exit_code'] = child.poll()
             result['visible_windows'] = windows_for(child.pid)
-            try:
-                from PIL import ImageGrab
-                ImageGrab.grab().save(profile / 'window.png')
-            except Exception:
-                pass
         assert ack.is_file(), 'renderer/engine health ACK missing'
         result['ack'] = json.loads(ack.read_text(encoding='utf-8'))
         assert result['ack']['renderer_ready'] and result['ack']['engine_ready']
@@ -105,18 +100,37 @@ def main():
         assert pet_pids, 'pet missing after enabling'
         result['pet_toggle'] = True
         result['pet_child_pids'] = pet_pids
-        try:
-            from PIL import ImageGrab
-            rect = wintypes.RECT()
-            ctypes.windll.user32.GetWindowRect(wintypes.HWND(windows[0]), ctypes.byref(rect))
-            ImageGrab.grab(bbox=(rect.left,rect.top,rect.right,rect.bottom)).save(profile / 'window.png')
-        except Exception as exc:
-            result['screenshot_note'] = str(exc)
+        result['preferences'] = meta['runtime_settings']
+        if not meta['runtime_settings']['minimize_on_close']:
+            api('/api/settings', {'minimize_on_close':True})
+        user32 = ctypes.windll.user32
+        hwnd = wintypes.HWND(windows[0])
+        # Alt+F4 sends SC_CLOSE. A bare WM_CLOSE is treated by WinForms as TaskManagerClosing.
+        user32.PostMessageW(hwnd, 0x112, 0xF060, 0)
+        for _ in range(50):
+            if user32.IsIconic(hwnd) or child.poll() is not None:
+                break
+            time.sleep(.1)
+        result['minimized'] = bool(user32.IsIconic(hwnd))
+        assert result['minimized'] and api('/api/status')['syncthing']['api_ok']
+        api('/api/window/show', {})
+        for _ in range(50):
+            if not user32.IsIconic(hwnd):
+                break
+            time.sleep(.1)
+        assert user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd)
+        result['minimize_and_restore'] = True
+        api('/api/settings', {'minimize_on_close': False})
         result['ok'] = True
     finally:
         windows = windows_for(child.pid)
+        if windows and 'api' in locals():
+            try:
+                api('/api/settings', {'minimize_on_close':False})
+            except OSError:
+                pass
         for hwnd in windows:
-            ctypes.windll.user32.PostMessageW(wintypes.HWND(hwnd), 0x10, 0, 0)
+            ctypes.windll.user32.PostMessageW(wintypes.HWND(hwnd), 0x112, 0xF060, 0)
         try:
             child.wait(timeout=20)
             result['clean_exit'] = True
@@ -126,6 +140,7 @@ def main():
             subprocess.run(['taskkill','/PID',str(child.pid),'/T','/F'], capture_output=True)
             result['clean_exit'] = False
         (profile / 'result.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
+    assert result.get('clean_exit'), 'window failed to quit cleanly'
     print(json.dumps(result))
 
 if __name__ == '__main__':

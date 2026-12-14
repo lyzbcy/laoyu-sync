@@ -142,6 +142,11 @@ class MacWindowTests(unittest.TestCase):
         app.root.winfo_rootx.return_value = 0
         app.root.winfo_rooty.return_value = 0
         app.x, app.y = 120, 160
+        app._drag, app.S, app.panel_visible = None, 1, False
+        app.root.winfo_width.return_value = 160
+        app.root.winfo_height.return_value = 154
+        app.root.winfo_fpixels.return_value = 96
+        app._area = Mock(return_value=(0,0,1440,900))
         app._move_mac_window = Mock()
         with patch.object(pet.platform, 'system', return_value='Darwin'):
             app._ensure_position()

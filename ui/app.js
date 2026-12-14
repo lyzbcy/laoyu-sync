@@ -217,6 +217,10 @@ async function pollStatus() {
   try {
     LAST_STATUS = await api("GET", "/api/status");
     FAILS = 0;
+    const rt = LAST_STATUS.runtime;
+    $('loadHint').textContent = rt?.limited ? '已限制自管引擎 CPU 至 35%，等待负载恢复'
+      : rt?.high ? '负载较高，已降低轮询频率并暂缓后台修复'
+      : '负载高时降低轮询频率，暂缓后台修复。';
     renderCapsule();
     renderConnections();
     renderPendingAlert();
@@ -233,7 +237,7 @@ async function pollStatus() {
     }
   }
   clearTimeout(STATUS_TIMER);
-  STATUS_TIMER = setTimeout(pollStatus, 2000);
+  STATUS_TIMER = setTimeout(pollStatus, LAST_STATUS?.runtime?.high ? 8000 : 2000);
 }
 
 async function pollEvents() {
@@ -329,6 +333,21 @@ async function initWindowChrome() {
   const info = await window.pywebview.api.desktop_info();
   if (!info.frameless) return;
   document.body.classList.add('desktop-window');
+  $('desktopPrefs').classList.remove('hidden');
+  const bridge = window.pywebview.api;
+  $('quitNow').onclick = () => bridge.window_action('quit');
+  bridge.login_status().then(state => {
+    const box = $('loginStart');
+    box.checked = state.enabled;
+    box.disabled = !state.available;
+    if (!state.available) $('loginHint').textContent = '请在 Windows 安装版设置';
+    box.onchange = async () => {
+      box.disabled = true;
+      try { box.checked = await bridge.set_login(box.checked); }
+      catch { box.checked = !box.checked; toast('启动项未更改，请检查系统权限或已有启动项'); }
+      finally { box.disabled = false; }
+    };
+  }).catch(() => { $('loginHint').textContent = '暂时无法读取启动项'; });
   $("windowBar").classList.remove('hidden');
   document.querySelectorAll('[data-window-action]').forEach(button => {
     button.onclick = async () => {
@@ -862,6 +881,21 @@ async function loadMeta() {
     $("btnFeedback").disabled = !FEEDBACK_CONFIGURED;
     $("feedbackChannel").textContent = FEEDBACK_CONFIGURED ? '留言和勾选的日志附件直接发送至作者的企业微信群，不经过捞鱼服务器；企业微信确认接收后才显示成功。' : '企业微信反馈渠道尚未配置，目前不能直达开发者；可先复制反馈与诊断。';
     HAS_PICKER = !!meta.has_window_picker;
+    for (const [key, initial] of Object.entries(meta.runtime_settings || {})) {
+      const control = $(key);
+      if (!control) continue;
+      const select = key === 'minimize_on_close';
+      const show = enabled => { if (select) control.value = enabled ? 'yes' : 'no'; else control.checked = enabled; };
+      show(initial);
+      control.disabled = false;
+      control.onchange = async () => {
+        const value = select ? control.value === 'yes' : control.checked;
+        control.disabled = true;
+        try { await api('POST', '/api/settings', {[key]: value}); }
+        catch (err) { show(!value); toast(friendly(err)); }
+        finally { control.disabled = false; }
+      };
+    }
     $("petEnabled").checked = meta.pet_enabled;
     $("detailedLogging").checked = !!meta.detailed_logging;
     $("petSetting").classList.toggle("hidden", !meta.pet_supported);

@@ -173,9 +173,10 @@ class RegressionGatewayUnknown(Isolated):
         self.assertEqual(pet.aggregate(snap)[0],'error')
     def test_details_explain_gateway_failure_without_engine_claim(self):
         app=object.__new__(pet.PetApp);app.panel_label=Mock()
+        app.panel_label.yview.return_value=(0.0,1.0)
         app.snapshot=self.poll_failure(urllib.error.URLError('synthetic connection refused'))
         app._update_panel_text()
-        text=app.panel_label.config.call_args.kwargs['text']
+        text=app.panel_label.insert.call_args.args[1]
         self.assertIn('无法确认',text)
         self.assertNotIn('未运行',text)
 

@@ -27,6 +27,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import tkinter as tk
+from workarea import area_at, fit
 from tkinter import font as tkfont
 import config
 from stmanager import api_open
@@ -232,8 +233,9 @@ def poll_once():
 
 def poll_worker(q):
     while True:
-        q.put(poll_once())
-        time.sleep(POLL_SECONDS)
+        snap = poll_once()
+        q.put(snap)
+        time.sleep(8 if snap.get('runtime', {}).get('high') else POLL_SECONDS)
 
 
 # ---------------------------------------------------------------- 状态聚合
@@ -292,6 +294,11 @@ def aggregate(snap):
 
 # ---------------------------------------------------------------- 小精灵界面
 
+def pet_scale(area, dpi):
+    ratio = min((area[2]-area[0])/160, (area[3]-area[1])/154, dpi/96)
+    return max(.25, math.floor(ratio*4)/4)
+
+
 def configure_window(root, system=None):
     """Tk on macOS has native alpha transparency, not Windows color-keying."""
     system = system or platform.system()
@@ -329,12 +336,10 @@ class PetApp:
         self._click_job = None
         self._sprite = None
         self._frame_job = None
-        self.S = max(1.0, root.winfo_fpixels("1i") / 96.0)  # DPI 缩放系数
-
-        w, h = FRAME_SIZE + int(32 * self.S), FRAME_SIZE + int(26 * self.S)
-        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-        self.x = int(sw - w - 30 * self.S)
-        self.y = int(sh - h - 90 * self.S)
+        area = self._area(0, 0)
+        self.S = self._scale(area)
+        w, h = int(160*self.S), int(154*self.S)
+        self.x, self.y, _, _ = fit(area, (w, h), (area[2]-w-int(30*self.S), area[3]-h-int(48*self.S)))
         root.geometry(f"{w}x{h}+{self.x}+{self.y}")
         root.overrideredirect(True)
         background = configure_window(root)
@@ -343,7 +348,7 @@ class PetApp:
 
         self.canvas = tk.Canvas(root, width=w, height=h, bg=background, highlightthickness=0)
         self.canvas.pack()
-        self._draw_static(w)
+        self._draw_static(w, h)
 
         self.panel = tk.Toplevel(root)
         self.panel.title("同步详情")
@@ -354,11 +359,9 @@ class PetApp:
         self.panel.geometry("+30000+30000")
         if platform.system() == "Darwin":
             self.panel.withdraw()
-        self.panel_label = tk.Label(
-            self.panel, text="", font=FONT, bg="#23232E", fg="#E8E8F0",
-            justify=tk.LEFT, anchor="w", padx=16, pady=12, wraplength=int(300 * self.S),
-        )
-        self.panel_label.pack()
+        self.panel_label = tk.Text(self.panel, width=34, height=10, font=FONT, wrap="char",
+                                   bg="#23232E", fg="#E8E8F0", padx=10, pady=6, relief="flat")
+        self.panel_label.pack(fill="both", expand=True)
         tk.Button(self.panel, text='打开助手，查看下一步 →', command=self.open_next_step,
                   bg='#334A5A', fg='#E8F4FA', relief='flat', padx=12, pady=7).pack(fill='x')
 
@@ -394,6 +397,8 @@ class PetApp:
         if self._drag is None:
             return
         self.x, self.y = e.x_root - self._drag[0], e.y_root - self._drag[1]
+        area = self._area(e.x_root, e.y_root)
+        self.x, self.y, _, _ = fit(area, (self.root.winfo_width(), self.root.winfo_height()), (self.x, self.y))
         self.root.geometry(f"+{self.x}+{self.y}")
         if platform.system() == 'Darwin':
             self._move_mac_window()
@@ -450,62 +455,85 @@ class PetApp:
         self.panel.update_idletasks()
         pw, ph = self.panel.winfo_reqwidth(), self.panel.winfo_reqheight()
         cx = self.x + self.root.winfo_width() // 2
-        px = min(max(4, cx - pw // 2), self.root.winfo_screenwidth() - pw - 4)
-        py = self.y + self.root.winfo_height() + int(4 * self.S)
-        if py + ph > self.root.winfo_screenheight() - 40:
-            py = max(4, self.y - ph - 6)
-        self.panel.geometry(f"+{px}+{py}")
+        area = self._area(cx, self.y)
+        py = self.y + self.root.winfo_height() + int(4*self.S)
+        if py + ph > area[3]:
+            py = self.y - ph - 6
+        px, py, pw, ph = fit(area, (pw, ph), (cx - pw//2, py))
+        self.panel.geometry(f"{pw}x{ph}+{px}+{py}")
 
-    # ---------- 绘制
+    def _area(self, x, y):
+        return area_at(x, y, (0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
+
+    def _scale(self, area):
+        dpi = self.root.winfo_fpixels("1i")
+        if platform.system() == 'Windows' and self.root.winfo_ismapped():
+            try:
+                dpi = ctypes.windll.user32.GetDpiForWindow(self.root.winfo_id()) or dpi
+            except AttributeError:
+                pass
+        return pet_scale(area, dpi)
 
     def _ensure_position(self):
-        """overrideredirect 窗口偶发落位异常，校验并强制纠正到目标位置。"""
-        self.root.update_idletasks()
-        if platform.system() == 'Darwin':
-            self._move_mac_window()
-            return
-        rx, ry = self.root.winfo_rootx(), self.root.winfo_rooty()
-        if abs(rx - self.x) > 2 or abs(ry - self.y) > 2:
-            if platform.system() == 'Windows':
-                ctypes.windll.user32.MoveWindow(
-                    self.root.winfo_id(), self.x, self.y,
-                    self.root.winfo_width(), self.root.winfo_height(), True)
-            else:
-                self.root.geometry(f"+{self.x}+{self.y}")
-            self.root.after(300, self._ensure_position)
+        if self._drag is None:
+            area = self._area(self.x+self.root.winfo_width()//2, self.y+self.root.winfo_height()//2)
+            scale = self._scale(area)
+            w, h = int(160*scale), int(154*scale)
+            self.x, self.y, _, _ = fit(area, (w, h), (self.x, self.y))
+            if scale != self.S:
+                self.S = scale
+                self.canvas.delete('all')
+                self.canvas.configure(width=w, height=h)
+                self._sprite = None
+                self._draw_static(w,h)
+                if self.snapshot:
+                    self._apply_state(self.snapshot)
+            if (self.root.winfo_rootx(), self.root.winfo_rooty(), self.root.winfo_width(),
+                    self.root.winfo_height()) != (self.x, self.y, w, h):
+                self.root.geometry(f"{w}x{h}+{self.x}+{self.y}")
+                if platform.system() == 'Darwin':
+                    self._move_mac_window()
+            self._place_panel()
+        self.root.after(1600, self._ensure_position)
 
     def _move_mac_window(self):
         # Changing the Dock activation policy can invalidate Tk's cached position.
         from AppKit import NSApplication, NSScreen
         for window in NSApplication.sharedApplication().windows():
             if window.title() == "捞鱼桌面小精灵":
-                height = NSScreen.mainScreen().frame().size.height
+                height = NSScreen.screens()[0].frame().size.height
                 window.setFrameOrigin_((self.x, height - self.y - window.frame().size.height))
                 break
 
-    def _draw_static(self, w):
+    def _draw_static(self, w, h):
         c, s = self.canvas, self.S
-        cx, cy = w // 2, int(10 * s) + FRAME_SIZE // 2
-        radius = FRAME_SIZE // 2 + int(6 * s)
+        length = int(FRAME_SIZE*s)
+        self.frame = tk.PhotoImage(master=self.root, width=length, height=length)
+        cx, cy = w // 2, int(10*s) + length//2
+        radius = length//2 + int(6*s)
         bounds = cx - radius, cy - radius, cx + radius, cy + radius
         self.track = c.create_oval(*bounds, outline='#C8DACD', width=max(2, int(3 * s)), state='hidden')
         self.progress = c.create_arc(*bounds, start=90, extent=0, style='arc',
                                      outline='#247859', width=max(2, int(4 * s)), state='hidden')
-        self.sprite_x, self.sprite_y = cx, cy - FRAME_SIZE // 2
+        self.sprite_x, self.sprite_y = cx, cy - length // 2
+        if getattr(self, "mac_sprite", None) is not None:
+            self.mac_sprite.view.removeFromSuperview()
         self.mac_sprite = None
         if platform.system() == 'Darwin':
             from pet_macos import MacSprite
 
             # Aqua Tk can drop PhotoImage pixels on transparent canvases.
             self.root.update_idletasks()
-            self.mac_sprite = MacSprite(self.root.title(), ART_DIR / 'pet', SPRITES, FRAME_SIZE)
+            self.mac_sprite = MacSprite(self.root.title(), ART_DIR / 'pet', SPRITES, FRAME_SIZE, length)
             self.mac_sprite.add_caption(CAPTION_WIDTH, CAPTION_HEIGHT, CAPTION_BOTTOM)
         else:
             self.atlases = {
                 key: tk.PhotoImage(master=self.root, file=str(ART_DIR / 'pet' / f'{key}.png'))
                 for key in SPRITES
             }
-            self.frame = tk.PhotoImage(master=self.root, width=FRAME_SIZE, height=FRAME_SIZE)
+            self._zoom, self._sample = s.as_integer_ratio()
+            self._scaled_frame = tk.PhotoImage(master=self.root) if self._sample != 1 else None
+            self.frame = tk.PhotoImage(master=self.root, width=length, height=length)
             self.sprite_item = c.create_image(self.sprite_x, self.sprite_y, image=self.frame, anchor='n')
             self._draw_caption()
         self.icon = tk.PhotoImage(master=self.root, file=str(ART_DIR / 'app.png'))
@@ -515,20 +543,21 @@ class PetApp:
 
     def _draw_caption(self):
         c, cx = self.canvas, self.sprite_x
-        bottom = self.sprite_y + FRAME_SIZE - CAPTION_BOTTOM
-        top = bottom - CAPTION_HEIGHT
-        left, right = cx - CAPTION_WIDTH // 2, cx + CAPTION_WIDTH // 2
-        r = 8
+        s = self.S
+        bottom = self.sprite_y + int((FRAME_SIZE - CAPTION_BOTTOM)*s)
+        top = bottom - int(CAPTION_HEIGHT*s)
+        left, right = cx - int(CAPTION_WIDTH*s/2), cx + int(CAPTION_WIDTH*s/2)
+        r = int(8*s)
         c.create_polygon(left+r, top, right-r, top, right, top, right, top+r,
                          right, bottom-r, right, bottom, right-r, bottom, left+r, bottom,
                          left, bottom, left, bottom-r, left, top+r, left, top,
                          smooth=True, fill='#F7F8F3', outline='', tags='caption')
         self.caption_fonts = (
-            tkfont.Font(root=self.root, family=_FONT_NAME, size=-10, weight='bold'),
-            tkfont.Font(root=self.root, family=_FONT_NAME, size=-9),
+            tkfont.Font(root=self.root, family=_FONT_NAME, size=-max(1,int(10*s)), weight='bold'),
+            tkfont.Font(root=self.root, family=_FONT_NAME, size=-max(1,int(9*s))),
         )
-        self.big_txt = c.create_text(cx, top + 8, font=self.caption_fonts[0], tags='caption')
-        self.small_txt = c.create_text(cx, top + 19, font=self.caption_fonts[1],
+        self.big_txt = c.create_text(cx, top + int(8*s), font=self.caption_fonts[0], tags='caption')
+        self.small_txt = c.create_text(cx, top + int(19*s), font=self.caption_fonts[1],
                                        fill='#52665A', tags='caption')
         self.caption_offset = 0
 
@@ -539,9 +568,9 @@ class PetApp:
             return
         self.canvas.itemconfig(self.big_txt, fill='#9F2622' if error else '#182E25')
         for item, font, line in zip((self.big_txt, self.small_txt), self.caption_fonts, (title, detail)):
-            if font.measure(line) > CAPTION_WIDTH - 8:
+            if font.measure(line) > (CAPTION_WIDTH - 8)*self.S:
                 end = min(len(line), CAPTION_WIDTH)
-                while end and font.measure(line[:end] + '…') > CAPTION_WIDTH - 8:
+                while end and font.measure(line[:end] + '…') > (CAPTION_WIDTH - 8)*self.S:
                     end -= 1
                 line = line[:end].rstrip() + '…'
             self.canvas.itemconfig(item, text=line)
@@ -579,8 +608,12 @@ class PetApp:
                 self.mac_sprite.set_frame(name, index)
             else:
                 x, y = index % 7 * FRAME_SIZE, index // 7 * FRAME_SIZE
-                self.frame.tk.call(str(self.frame), 'copy', str(self.atlases[name]),
+                target = self._scaled_frame or self.frame
+                self.frame.tk.call(str(target), 'copy', str(self.atlases[name]),
                                    '-from', x, y, x + FRAME_SIZE, y + FRAME_SIZE,
+                                   '-zoom', self._zoom, '-to', 0, 0, '-compositingrule', 'set')
+                if self._scaled_frame:
+                    self.frame.tk.call(str(self.frame), 'copy', str(target), '-subsample', self._sample,
                                    '-to', 0, 0, '-compositingrule', 'set')
             self._frame_index = index
         breathing = mode == 'idle' or (mode == 'once' and index == FRAME_COUNT - 1)
@@ -614,10 +647,24 @@ class PetApp:
         self.canvas.itemconfig(self.track, state='normal' if show_progress else 'hidden')
         self.canvas.itemconfig(self.progress, state='normal' if show_progress and pct > 0 else 'hidden',
                                extent=-min(359.9, (pct or 0) * 3.6))
+        runtime = snap.get('runtime', {})
+        if runtime.get('limited'):
+            small = '引擎已降载'
+        elif runtime.get('high'):
+            small = '高负载 · 降低刷新'
         self._set_caption(big, small, error=key == 'error')
         if self.panel_visible:
             self._update_panel_text()
             self._place_panel()
+
+    def _panel_lines(self, lines):
+        label = self.panel_label
+        pos = label.yview()[0]
+        label.configure(state='normal')
+        label.delete('1.0', 'end')
+        label.insert('1.0', '\n'.join(lines))
+        label.configure(state='disabled')
+        label.yview_moveto(pos)
 
     def _update_panel_text(self):
         snap = self.snapshot
@@ -628,12 +675,12 @@ class PetApp:
         if snap.get('gateway_error'):
             _, title, detail, _, _ = aggregate(snap)
             lines.extend([title, detail])
-            self.panel_label.config(text='\n'.join(lines))
+            self._panel_lines(lines)
             return
         if not snap.get('folders'):
             setup = snap.get('setup', {})
             lines.extend([setup.get('title', '正在读取同步项目'), setup.get('detail', ''), '单击收起 · 双击接入项目'])
-            self.panel_label.config(text='\n'.join(lines))
+            self._panel_lines(lines)
             return
         if not snap.get("api_ok"):
             lines.append("○ Syncthing 未运行" if not snap.get("process_running")
@@ -664,7 +711,7 @@ class PetApp:
                     lines.append(f"○ {d['name']}  离线")
             up = snap.get("uptime", 0)
             lines.append(f"－ 已运行 {up // 3600}时{(up % 3600) // 60}分 · 双击打开管理页")
-        self.panel_label.config(text="\n".join(lines))
+        self._panel_lines(lines)
 
     # ---------- 动画与队列
 

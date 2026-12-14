@@ -23,6 +23,7 @@ import feedback
 import network_check
 import sync_network
 import sync_repair
+from runtime_policy import policy
 import stmanager
 from wizard import WizardError
 
@@ -183,6 +184,11 @@ def make_handler(mgr):
                         activity.set_detailed(body['detailed_logging'])
                     if 'sync_network_mode' in body:
                         sync_network.set_mode(body['sync_network_mode'])
+                    for key in ('optimize', 'auto_repair', 'minimize_on_close'):
+                        if key in body:
+                            if type(body[key]) is not bool:
+                                raise ValueError('设置值必须为开关')
+                            config.set(key, body[key])
                     if 'pet_enabled' in body:
                         set_pet_enabled(body['pet_enabled'])
                     if body.get('dismiss_review'):
@@ -238,7 +244,7 @@ def make_handler(mgr):
             if path == '/api/diagnostics':
                 return self._json({'text': feedback.diagnostics(mgr.client.key, mgr.startup_status())})
             if path == "/api/status":
-                return self._json(mgr.status())
+                return self._json(dict(mgr.status(), runtime=policy.state))
             if path == "/api/events":
                 last = int(qs.get("since", ["0"])[0])
                 events = activity.since(last)
@@ -263,6 +269,7 @@ def make_handler(mgr):
                     "pet_enabled": bool(config.get('pet_enabled')),
                     "detailed_logging": activity.detailed_enabled(),
                     "pet_supported": PET_SUPPORTED,
+                    "runtime_settings": {k: config.get(k) for k in ('optimize', 'auto_repair', 'minimize_on_close')},
                     "sync_network": stmanager.network_preference(),
                     "platform": __import__('platform').system(),
                     "engine_url": mgr.client.base,
