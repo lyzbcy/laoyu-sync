@@ -25,11 +25,16 @@ def assemble(directory):
     assets = {}
     channels = {'win-x64': '_internal/feedback-channel.json',
                 'macos-arm64': 'LaoyuSync.app/Contents/Resources/feedback-channel.json'}
+    feedback_target = None
     for platform, channel in channels.items():
         name = f'laoyu-sync-{__version__}-{platform}.zip'
         archive = directory / name
         with zipfile.ZipFile(archive) as bundle:
-            if not valid_webhook(json.loads(bundle.read(channel))['webhook']):
+            current = json.loads(bundle.read(channel))['webhook']
+            if feedback_target is not None and current != feedback_target:
+                raise ValueError('Release feedback channels differ across platforms')
+            feedback_target = current
+            if not valid_webhook(current):
                 raise ValueError('Release feedback channel is invalid: ' + platform)
         assets[platform] = dict(download_url=f'https://github.com/lyzbcy/laoyu-sync/releases/download/v{__version__}/{name}',
             sha256=hashlib.sha256(archive.read_bytes()).hexdigest(), sizeBytes=archive.stat().st_size)

@@ -18,9 +18,10 @@ import urllib.request
 import activity
 import config
 
-__version__ = "0.3.20"
+__version__ = "0.3.21"
 
 CHANGELOG = [
+    {"ver":"0.3.21","date":"2026-12-14","items":["统一 Windows 与 Mac 的反馈渠道", "Windows 自启动与关闭行为设置", "CPU 降载、精灵反馈和自动重试", "适配小屏工作区与高 DPI"]},
     {"ver":"0.3.20","date":"2026-12-14","items":["Windows 自启动与关闭行为设置", "CPU 降载、精灵反馈及后台安全重试", "适配小屏工作区与高 DPI"]},
     {"ver":"0.3.19","date":"2026-11-09","items":["更新清单连接中断后，尝试从 GitHub 官方备用接口读取"]},
     {"ver":"0.3.18","date":"2026-11-09","items":["双击桌面小精灵唤起应用窗口", "小精灵状态缩为人物内的两行标签", "设置新增 AI 助手接入提示词和本机接口说明", "修复 Mac 小精灵人物透明"]},
